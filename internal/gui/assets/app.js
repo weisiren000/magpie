@@ -21042,8 +21042,8 @@ function renderAgentPrefs() {
   const v1Warn = $("#codexAgentsV1Warn");
   v1Warn.hidden = !s.notice;
   v1Warn.textContent = s.notice ? tNotice(s.notice) : "";
-  $("#codexAgentsV1Segs").replaceChildren(segs([["off", t("Off")], ["on", t("On")]], s.codexAgentsV1 ? "on" : "off", (v) =>
-    writingPrefs(api("settings/codex-agents-v1", { on: v === "on" })).then((ns) => { prefs = ns; renderSettings(); if (ns.notice) status(tNotice(ns.notice), "warn", 9000); }).catch(settingsErr)));
+  $("#codexAgentsV1Segs").replaceChildren(segsOO(s.codexAgentsV1, (on) =>
+    writingPrefs(api("settings/codex-agents-v1", { on })).then((ns) => { prefs = ns; renderSettings(); if (ns.notice) status(tNotice(ns.notice), "warn", 9000); }).catch(settingsErr)));
   // Long conversations (X: Chen; #876)
   const setCompact = (body) => prefWrite(api("settings/full-context", body));
   const at = contextsText({ "*": s.compactAt || 272000 });
@@ -21071,8 +21071,8 @@ function renderAgentPrefs() {
   // said under it (agentcompact.js: Claude Code kept 272K in Docker)
   if (Object.keys(s.agentCompacts || {}).length) modDraw("compactOwnLines", () => import("./agentcompact.js"), () => compactOwnLines(hb, s));
   $("#fullContextSegs").replaceChildren(hb);
-  // Codex's background compaction (#2490), drawn by agentcompact.js
-  modDraw("drawCodexAsync", () => import("./agentcompact.js"), () => drawCodexAsync(s));
+  // Codex's background compaction and subagent window, drawn by agentcompact.js
+  modDraw("drawCodexContext", () => import("./agentcompact.js"), () => drawCodexContext(s));
   renderCodexServiceTier(s);
   renderCodexClient(s);
   renderCodexOpen(s);
@@ -21096,7 +21096,7 @@ function renderAgentPrefLinks() {
   else if (loose.parentElement === box.parentElement) $("#agentPrefRows").append(loose);
   for (const r of agentPrefRowEls) {
     const agents = state.agents.filter((a) => agentPrefsOf(a)?.includes(r.id) && !a.id.includes("@wsl:"));
-    if (!agents.length || (["codexMemoriesRow", "codexSubagentModelRow", "codexSubagentWindowRow"].includes(r.id) && r.hidden)) continue;
+    if (!agents.length || r.hidden) continue;
     const row = el("div", "row pref agent-pref-link");
     const who = el("div", "who");
     const name = r.querySelector(".name");
@@ -21264,11 +21264,8 @@ function renderCodexSubagentModel() {
   if (!row) return;
   const a = state.agents.find((x) => x.id === "codex");
   const f = a?.fields?.find((x) => x.label === SUB_MODEL);
-  row.hidden = gatewayMode || !f || (!f.options.length && !f.value);
-  $("#codexSubagentWindowRow").hidden = row.hidden;
+  row.hidden = $("#codexSubagentWindowRow").hidden = gatewayMode || !f || (!f.options.length && !f.value);
   if (row.hidden) return;
-  $("#codexSubagentWindowSegs").replaceChildren(segs([["off", t("Use lead window")], ["on", t("Use subagent window")]], prefs?.codexSubagentWindow ? "on" : "off", (v) =>
-    prefWrite(api("settings/codex-subagent-window", { on: v === "on" }))));
   const said = codexSubSaid(a, f);
   const main = a.fields.find((x) => x.key === "model");
   const b = condButton("Codex subagent model");

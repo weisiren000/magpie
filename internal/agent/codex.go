@@ -258,10 +258,45 @@ func catalogParses(b []byte) bool {
 	return json.Unmarshal(b, &v) == nil
 }
 
+var codexWindowMu sync.Mutex
+
+// SetCodexSubagentWindow waits for the local config before the user can
+// open a new chat. Serialize toggles so a failed write cannot undo the next.
+func SetCodexSubagentWindow(on bool) error {
+	codexWindowMu.Lock()
+	defer codexWindowMu.Unlock()
+	a, err := Find("codex")
+	if err != nil {
+		return err
+	}
+	if _, err := edit.GetTOMLTable(a.Path, "agents"); err != nil {
+		return err
+	}
+	var was bool
+	if err := settings.Edit(func(s *settings.Settings) error {
+		was, s.CodexSubagentWindow = s.CodexSubagentWindow, on
+		return nil
+	}); err != nil {
+		return err
+	}
+	if a.Sync != nil && a.Routed != nil && a.Routed() && !a.handWired() {
+		if err := synced(a.Sync); err != nil {
+			return errors.Join(err, settings.Edit(func(s *settings.Settings) error {
+				s.CodexSubagentWindow = was
+				return nil
+			}))
+		}
+	}
+	return nil
+}
+
 // Codex rejects a spawn whose model it cannot find by exact slug. Read
 // the catalog it uses, since the gateway can serve more than it lists.
 func codexSpawnDefault(path, catalogPath, pick string) (string, error) {
-	s := settings.Shared()
+	s, err := settings.SharedChecked()
+	if err != nil {
+		return "", err
+	}
 	if !s.CodexSubagentWindow || !s.CodexAgentsV1 || pick == "" || pick == provider.CodexSubagentLead || provider.IsGroupRef(pick) {
 		return "", nil
 	}
@@ -276,6 +311,9 @@ func codexSpawnDefault(path, catalogPath, pick string) (string, error) {
 		}
 		if err := json.Unmarshal(b, &list); err != nil {
 			return nil, err
+		}
+		if list.Models == nil {
+			return nil, fmt.Errorf("%s: expected a Codex models list", catalogPath)
 		}
 		out := make(map[string]bool, len(list.Models))
 		for _, m := range list.Models {
@@ -2554,7 +2592,14 @@ func codexIn(at place) *Agent {
 			// high in the app, with no control, while the config was on
 			// Codex's own model (#2127)
 			if routed() {
-				return codexEnableEfforts(path, magpieModels("codex"))
+				if err := codexEnableEfforts(path, magpieModels("codex")); err != nil {
+					return err
+				}
+				// The desktop picker can switch the lead to a bare slug
+				// while magpie still owns the catalog (#10232).
+				if stashShared()[subKey] != "" || settings.Shared().CodexSubagentWindow {
+					return syncSubagent(provider.CodexSubagentModel(), false)
+				}
 			}
 			return nil
 		},

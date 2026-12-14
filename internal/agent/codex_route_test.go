@@ -294,7 +294,23 @@ func TestCodexSubagentCatalogDefault(t *testing.T) {
 	}
 	set("other/long", "")
 	window(true, "other/long")
+	// The desktop picker can put a native model back at the top while
+	// magpie still owns the provider and catalog. Sync must still undo it.
+	if err := edit.SetTOMLTop(cx.Path, edit.KV{Path: "model", Value: "gpt-5.5"}); err != nil {
+		t.Fatal(err)
+	}
 	window(false, "")
+	window(true, "other/long")
+	if err := edit.SetTOMLTop(cx.Path, edit.KV{Path: "model", Value: "fake/m1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := edit.SetTOMLKey(cx.Path, "features", "multi_agent_v2", true); err != nil {
+		t.Fatal(err)
+	}
+	window(true, "")
+	if err := edit.DelTOMLKey(cx.Path, "features", "multi_agent_v2"); err != nil {
+		t.Fatal(err)
+	}
 	window(true, "other/long")
 	for _, fallback := range []string{provider.CodexSubagentLead, "", "group/team", "other/missing"} {
 		set("other/long", "other/long")

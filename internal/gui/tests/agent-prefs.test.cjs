@@ -196,6 +196,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await noSideScroll(page, `${lang} panel`);
       await line.click();
       await sheet(page).waitFor();
+      // WebKit can paint the sheet before agentcompact.js replaces the
+      // common Long conversations row with the agent's own controls.
+      await sheet(page).locator(".agent-compact").waitFor();
+      await sheet(page).locator("#codexSubagentWindowSegs .opt").first().waitFor();
       const rows = [...CODEX_SHOWN];
       rows.splice(2, 0, "codexSubagentModelRow", "codexSubagentWindowRow");
       assert.deepEqual(await shownIn(page, "#modal .editor.agent-prefs"), rows);

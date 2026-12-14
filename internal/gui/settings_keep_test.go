@@ -20,6 +20,7 @@ func TestSettingsSaveKeepsCorruptFile(t *testing.T) {
 	for _, tc := range []struct{ path, body string }{
 		{"/api/settings", `{"theme":"light"}`},
 		{"/api/settings/quota-left", `{"on":true}`},
+		{"/api/settings/codex-subagent-window", `{"on":true}`},
 		{"/api/settings/panel-art", `{"hidden":true}`},
 		{"/api/settings/savings", `{"on":false}`},
 		{"/api/plugin-pages/fold", `{"folded":true}`},

@@ -336,6 +336,7 @@ var notYet = map[string]string{
 	"POST /api/settings/claude-cache":            S2, // tune.go
 	"POST /api/settings/claude-attribution":      S2, // tune.go
 	"POST /api/settings/codex-agents-v1":         S2, // api.go
+	"POST /api/settings/codex-subagent-window":   S2, // api.go
 	"POST /api/settings/codex-async-compact":     S2, // api.go
 	"POST /api/settings/codex-service-tier":      S2, // api.go
 	"POST /api/settings/codex-auto-reset":        S2, // api.go

@@ -405,11 +405,20 @@ window.agentCompactFill = function (list, a, ids) {
   if (a.fields.length) import("./agentwindow.js").then(() => agentWindowFill(list, a), () => {});
 };
 
+// Keep the window choice separate from the gateway's model pick. A state
+// poll updates the model row, but only a settings read owns this choice.
+window.drawCodexContext = function (s) {
+  const modes = [["off", t("Use lead window")], ["on", t("Use subagent window")]];
+  $("#codexSubagentWindowSegs").replaceChildren(segs(modes, s.codexSubagentWindow ? "on" : "off", (v) =>
+    prefWrite(api("settings/codex-subagent-window", { on: v === "on" }))));
+  drawCodexAsync(s);
+};
+
 // drawCodexAsync: Codex's background compaction (#2490), Settings' row
 // and Codex's sheet's: [features.async_compaction] and its threshold,
 // written where magpie routes Codex (codex_async.go). app.js imports this
 // when it draws the row, out of the core script.
-window.drawCodexAsync = function (s) {
+function drawCodexAsync(s) {
   const setAsync = (body) => prefWrite(api("settings/codex-async-compact", body));
   const asyncSegs = segs([["off", t("Off")], ["on", t("On")]], s.codexAsyncCompact ? "on" : "off", (v) => setAsync({ on: v === "on" }));
   const asyncNum = input(s.codexAsyncCompactPercent ? s.codexAsyncCompactPercent + "%" : "", "65%");
@@ -430,4 +439,4 @@ window.drawCodexAsync = function (s) {
   box.append(asyncRow);
   if (held.length) box.append(el("div", "hint codex-async-held", codexHeld(held)));
   $("#codexAsyncSegs").replaceChildren(box);
-};
+}

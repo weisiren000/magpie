@@ -2491,30 +2491,18 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		writeJSON(rw, settingsState())
 	})
 	mux.HandleFunc("POST /api/settings/codex-subagent-window", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On bool }
+		var in struct{ On *bool }
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
 			return
 		}
-		a, err := agent.Find("codex")
-		if err != nil {
-			fail(rw, err)
+		if in.On == nil {
+			fail(rw, errors.New("expected a boolean for on"))
 			return
 		}
-		s := settings.Load()
-		was := s.CodexSubagentWindow
-		s.CodexSubagentWindow = in.On
-		if err := settings.Save(s); err != nil {
+		if err := agent.SetCodexSubagentWindow(*in.On); err != nil {
 			fail(rw, err)
 			return
-		}
-		if a.Sync != nil && a.Routed != nil && a.Routed() {
-			if err := a.Sync(); err != nil {
-				s = settings.Load()
-				s.CodexSubagentWindow = was
-				fail(rw, errors.Join(err, settings.Save(s)))
-				return
-			}
 		}
 		writeJSON(rw, settingsState())
 	})
