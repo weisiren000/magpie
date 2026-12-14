@@ -4138,9 +4138,8 @@ const LEAD_PICKS = "The model a subagent starts on when Codex's lead names none;
 const CLAUDE_PICKS = "Claude Code's lead, or a subagent's own definition, may name a model or tier for it; a model set here is for the subagents that name none";
 const claudePicks = (a, f) => leadPicks(a, f) && kindOf(a) === "claude";
 // Codex's two subagent squares read alike (the owner, HoGee_xxl on X): the
-// card shows the subagent model alone. A pick there, Lead's pick again too
-// (luckymanjc), takes away Codex's [agents] default_subagent_model, said
-// till then. With none of magpie's models to pick, Codex's square stays.
+// card shows the gateway pick. Window sync can mirror it to Codex's default.
+// With none of magpie's models to pick, Codex's square stays.
 const codexSub = (a) => kindOf(a) === "codex" && a.fields.some((f) => f.label === SUB_MODEL && (f.options.length || f.value));
 const codexOwnSub = (a, f) => f.label === "subagents" && codexSub(a);
 // named rows in Codex's settings: no square too (the owner, 10-25)
@@ -20932,7 +20931,7 @@ function notifyWarn(s) {
 
 // AGENT_PREFS: an agent's own settings rows, by its id (openAgentPrefs)
 const AGENT_PREFS = {
-  codex: ["codexAgentsV1Row", "codexOpenRow", "codexSubagentModelRow", "codexServiceTierRow", "codexClientRow", "fullContextRow", "codexAsyncRow", "codexTitlesRow", "codexDescriptionsRow", "codexPredictionsRow", "codexSuggestionsRow", "codexAutoReviewRow", "codexMemoriesRow"],
+  codex: ["codexAgentsV1Row", "codexOpenRow", "codexSubagentModelRow", "codexSubagentWindowRow", "codexServiceTierRow", "codexClientRow", "fullContextRow", "codexAsyncRow", "codexTitlesRow", "codexDescriptionsRow", "codexPredictionsRow", "codexSuggestionsRow", "codexAutoReviewRow", "codexMemoriesRow"],
   claude: ["fullContextRow"],
   grok: ["fullContextRow"],
 };
@@ -21097,7 +21096,7 @@ function renderAgentPrefLinks() {
   else if (loose.parentElement === box.parentElement) $("#agentPrefRows").append(loose);
   for (const r of agentPrefRowEls) {
     const agents = state.agents.filter((a) => agentPrefsOf(a)?.includes(r.id) && !a.id.includes("@wsl:"));
-    if (!agents.length || ((r.id === "codexMemoriesRow" || r.id === "codexSubagentModelRow") && r.hidden)) continue;
+    if (!agents.length || (["codexMemoriesRow", "codexSubagentModelRow", "codexSubagentWindowRow"].includes(r.id) && r.hidden)) continue;
     const row = el("div", "row pref agent-pref-link");
     const who = el("div", "who");
     const name = r.querySelector(".name");
@@ -21266,7 +21265,10 @@ function renderCodexSubagentModel() {
   const a = state.agents.find((x) => x.id === "codex");
   const f = a?.fields?.find((x) => x.label === SUB_MODEL);
   row.hidden = gatewayMode || !f || (!f.options.length && !f.value);
+  $("#codexSubagentWindowRow").hidden = row.hidden;
   if (row.hidden) return;
+  $("#codexSubagentWindowSegs").replaceChildren(segs([["off", t("Use lead window")], ["on", t("Use subagent window")]], prefs?.codexSubagentWindow ? "on" : "off", (v) =>
+    prefWrite(api("settings/codex-subagent-window", { on: v === "on" }))));
   const said = codexSubSaid(a, f);
   const main = a.fields.find((x) => x.key === "model");
   const b = condButton("Codex subagent model");

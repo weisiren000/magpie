@@ -258,6 +258,40 @@ func catalogParses(b []byte) bool {
 	return json.Unmarshal(b, &v) == nil
 }
 
+// Codex rejects a spawn whose model it cannot find by exact slug. Read
+// the catalog it uses, since the gateway can serve more than it lists.
+func codexSpawnDefault(path, catalogPath, pick string) (string, error) {
+	s := settings.Shared()
+	if !s.CodexSubagentWindow || !s.CodexAgentsV1 || pick == "" || pick == provider.CodexSubagentLead || provider.IsGroupRef(pick) {
+		return "", nil
+	}
+	if v2, err := codexMultiAgentV2On(path); err != nil || v2 {
+		return "", err
+	}
+	slugs, err := filememo.ReadNow("codex spawn slugs", catalogPath, func(b []byte) (map[string]bool, error) {
+		var list struct {
+			Models []struct {
+				Slug string `json:"slug"`
+			} `json:"models"`
+		}
+		if err := json.Unmarshal(b, &list); err != nil {
+			return nil, err
+		}
+		out := make(map[string]bool, len(list.Models))
+		for _, m := range list.Models {
+			out[m.Slug] = true
+		}
+		return out, nil
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil || !slugs[pick] {
+		return "", err
+	}
+	return pick, nil
+}
+
 // writeOwnList writes the model list magpie keeps for Codex at path. A file
 // there that doesn't parse is copied aside first: Keep (#1450) holds
 // nothing of a file it can't read, so writing the new list over one would
@@ -627,6 +661,7 @@ func codexIn(at place) *Agent {
 		return deskList()
 	}
 	var dropSubEffort func() error
+	var syncSubagent func(string, bool) error
 	// keep the effort valid for the model: one set that the model doesn't
 	// take becomes the model's nearest (xhigh on a group of high and max
 	// becomes max, codexcat.ModelDefault), not the middle of the road. One
@@ -659,7 +694,7 @@ func codexIn(at place) *Agent {
 		if err := deskList(); err != nil {
 			return err
 		}
-		return dropSubEffort()
+		return syncSubagent(provider.CodexSubagentModel(), false)
 	}
 	// magpie as a provider Codex can name; its threads started on magpie do
 	// Codex's background compaction, as Settings has it (#2490): written
@@ -1556,6 +1591,54 @@ func codexIn(at place) *Agent {
 		agents, err := edit.GetTOMLTable(path, "agents")
 		return agents["default_subagent_model"], err
 	}
+	// The gateway still decides what serves the request. For an unnamed
+	// spawn, let Codex size the child from that same model before it sends
+	// anything (#4506). Only an explicit pick replaces a user's own default.
+	subKey := at.key("codex.subagent_set")
+	syncSubagent = func(pick string, explicit bool) error {
+		last := stashShared()[subKey]
+		if !explicit && pick == "" && last == "" {
+			return dropSubEffort()
+		}
+		cur, err := subagent()
+		if err != nil {
+			return err
+		}
+		if !explicit && cur != last {
+			return dropSubEffort()
+		}
+		var want string
+		if asProvider() && ownCatalog(get("model_catalog_json")) {
+			want, err = codexSpawnDefault(path, catalogPath, pick)
+			if err != nil {
+				return err
+			}
+		}
+		if cur != want {
+			if want == "" {
+				err = edit.DelTOMLKey(path, "agents", "default_subagent_model")
+			} else {
+				err = edit.SetTOMLKey(path, "agents", "default_subagent_model", want)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if err := dropSubEffort(); err != nil {
+			return err
+		}
+		// Save the gateway choice last. The field's atomic wrapper rolls
+		// back config.toml if the pick is refused or settings can't be saved.
+		if explicit {
+			if err := provider.SetCodexSubagentModel(pick); err != nil {
+				return err
+			}
+		}
+		if last != want {
+			stash(map[string]string{subKey: want})
+		}
+		return nil
+	}
 	// the model Codex writes its memories with (Yc on Discord): [memories]
 	// extract_model summarises a thread, consolidation_model folds them in
 	// (codex-rs/config/src/types.rs). Unset, Codex takes models of its own
@@ -1586,10 +1669,16 @@ func codexIn(at place) *Agent {
 		if err != nil {
 			return err
 		}
-		if !isMagpie(model) {
+		if !isMagpie(model) && (model == "" || model != stashShared()[subKey]) {
 			return nil
 		}
-		return edit.DelTOMLKey(path, "agents", "default_subagent_model")
+		if err := edit.DelTOMLKey(path, "agents", "default_subagent_model"); err != nil {
+			return err
+		}
+		if stashShared()[subKey] != "" {
+			forget(subKey)
+		}
+		return nil
 	}
 	// the effort spawned subagents start at, when not the parent's
 	// (core/src/agent/child_config.rs): checked against the model they run
@@ -2610,37 +2699,12 @@ func codexIn(at place) *Agent {
 				},
 			},
 			{
-				// the model magpie puts every subagent on, whatever the
-				// lead asked for in spawn_agent (willz on Discord): kept in
-				// magpie's settings, not Codex's config, since the gateway
-				// rewrites the subagent's request. Every model magpie serves
-				// is offered (#1633: a lead on a chat provider, its
-				// subagents wanted there too); a subagent whose task a
-				// ChatGPT-backed lead sealed stays on the model asked for
-				// unless the one set is a ChatGPT account's (the gateway).
-				// It is the one setting for the subagents' model the GUI
-				// shows: beside the subagents one above, the two read alike
-				// and nobody could tell them apart (the owner). So a pick
-				// here, Default too, takes away [agents]
-				// default_subagent_model, and Default is then the lead's
-				// model or the one it names, as it says. "lead"
-				// (provider.CodexSubagentLead, the GUI's Same as the lead)
-				// puts every subagent on the lead's own model, whatever it
-				// names (cleverpigo on X)
+				// The GUI's single pick also governs explicitly named spawns
+				// through the gateway, where Codex's default has no effect.
 				Key: "subagent_model", Label: "subagent model", Quiet: true,
 				Get: provider.CodexSubagentModel,
 				Set: func(v string) error {
-					m, err := subagent()
-					if err != nil {
-						return err
-					}
-					if err := provider.SetCodexSubagentModel(v); err != nil || m == "" {
-						return err
-					}
-					if err := edit.DelTOMLKey(path, "agents", "default_subagent_model"); err != nil {
-						return err
-					}
-					return dropSubEffort()
+					return syncSubagent(strings.TrimSpace(v), true)
 				},
 				Options: func(map[string]string) []Option {
 					var out, groups []Option

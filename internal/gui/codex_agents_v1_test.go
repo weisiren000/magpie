@@ -71,6 +71,13 @@ func TestCodexAgentsV1SettingNotice(t *testing.T) {
 	if n, _ := out["notice"].(string); !strings.Contains(n, "multi_agent_v2") {
 		t.Fatalf("no notice that Codex's own V2 wins: %q", n)
 	}
+	for _, on := range []bool{true, false} {
+		body, _ := json.Marshal(map[string]bool{"on": on})
+		code, out := call("POST", "/api/settings/codex-subagent-window", string(body))
+		if code != 200 || (out["codexSubagentWindow"] == true) != on || settings.Load().CodexSubagentWindow != on {
+			t.Fatalf("subagent window %v: %d %v", on, code, out["codexSubagentWindow"])
+		}
+	}
 	if b, _ := os.ReadFile(cfg); !strings.Contains(string(b), "multi_agent_v2 = true") || strings.Contains(string(b), "multi_agent_v2 = false") {
 		t.Fatalf("magpie wrote the key:\n%s", b)
 	}

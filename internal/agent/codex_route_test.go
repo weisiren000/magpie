@@ -10,6 +10,7 @@ import (
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
+	"github.com/yetone/magpie/internal/settings"
 )
 
 func codexHome(t *testing.T, auth, config string) (home string, read func() string) {
@@ -250,10 +251,90 @@ func TestCodexSubagentModelTakesAnyProvider(t *testing.T) {
 	}
 }
 
-// The GUI shows one setting for the subagents' model, the one magpie puts
-// them all on: a pick there, Default too, takes away Codex's own [agents]
-// default_subagent_model, which read the same and nobody could tell apart,
-// and keeps the user's other [agents] keys; a refused pick leaves it.
+// #4506: for an unnamed spawn Codex sizes the child from the local
+// default before the gateway sees its first request.
+func TestCodexSubagentCatalogDefault(t *testing.T) {
+	home, read := codexHome(t, "", "[agents]\nmax_threads = 6\n")
+	setAgentsV1(t, true)
+	if err := provider.Save(provider.Provider{ID: "other", Name: "Other", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"long"}}); err != nil {
+		t.Fatal(err)
+	}
+	cx := codex(home)
+	if err := cx.Field("model").Set("fake/m1"); err != nil {
+		t.Fatal(err)
+	}
+	pick := cx.Field("subagent_model")
+	check := func(want string) {
+		t.Helper()
+		if got := cx.Field("subagent").Get(); got != want || !strings.Contains(read(), "max_threads = 6") {
+			t.Fatalf("default = %q, want %q\n%s", got, want, read())
+		}
+	}
+	set := func(v, want string) {
+		t.Helper()
+		if err := pick.Set(v); err != nil || pick.Get() != v {
+			t.Fatalf("pick %q: %v, got %q", v, err, pick.Get())
+		}
+		check(want)
+		if cx.Field("model").Get() != "fake/m1" || strings.Contains(read(), "model_context_window") {
+			t.Fatalf("lead changed:\n%s", read())
+		}
+	}
+	window := func(on bool, want string) {
+		t.Helper()
+		s := settings.Load()
+		s.CodexSubagentWindow = on
+		if err := settings.Save(s); err != nil {
+			t.Fatal(err)
+		}
+		if err := cx.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		check(want)
+	}
+	set("other/long", "")
+	window(true, "other/long")
+	window(false, "")
+	window(true, "other/long")
+	for _, fallback := range []string{provider.CodexSubagentLead, "", "group/team", "other/missing"} {
+		set("other/long", "other/long")
+		set(fallback, "")
+	}
+	// A previous version only saved the gateway pick. Reconcile on sync.
+	if err := provider.SetCodexSubagentModel("other/long"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cx.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	check("other/long")
+	if err := pick.Set("invalid"); err == nil || pick.Get() != "other/long" {
+		t.Fatalf("invalid pick: %v, got %q", err, pick.Get())
+	}
+	check("other/long")
+	setAgentsV1(t, false)
+	if err := cx.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	check("")
+	setAgentsV1(t, true)
+	set("other/long", "other/long")
+	if err := cx.Field("subagent").Set("gpt-user"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cx.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	check("gpt-user")
+	set("other/long", "other/long")
+	if err := cx.Field("model").Set(""); err != nil {
+		t.Fatal(err)
+	}
+	check("")
+}
+
+// Without magpie's catalog a pick clears the old default. A refused pick
+// leaves it alone, and other [agents] keys survive both.
 func TestCodexSubagentModelReplacesConfigs(t *testing.T) {
 	for _, pick := range []string{"fake/m1", ""} {
 		home, read := codexHome(t, `{"tokens":{"access_token":"x","id_token":"x.e30.x"}}`,

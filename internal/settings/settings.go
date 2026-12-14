@@ -1259,6 +1259,8 @@ type Settings struct {
 	// lead asked for; CodexSubagentLead puts each on the model its lead's
 	// own turns go on, even when the lead names another.
 	CodexSubagentModel string `json:"codexSubagentModel,omitempty"`
+	// CodexSubagentWindow lets unnamed V1 spawns use the picked model's catalog window.
+	CodexSubagentWindow bool `json:"codexSubagentWindow,omitempty"`
 	// CodexServiceTier is the service tier the gateway puts on every
 	// request Codex sends, whatever Codex asked (JackyFill on X): "" as
 	// Codex asks it (its /fast, Ultra Fast or neither), CodexTierStandard

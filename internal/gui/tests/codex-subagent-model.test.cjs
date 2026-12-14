@@ -71,12 +71,18 @@ const routes = [
 
 function server(lang, sets) {
   let cur = fresh();
+  let codexSubagentWindow = false;
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
-    if (url.pathname === "/api/state") return json({ ...cur, settings: { lang, theme: "light" } });
+    if (url.pathname === "/api/settings/codex-subagent-window") {
+      codexSubagentWindow = req.postDataJSON().on;
+      return json({ lang, theme: "light", codexSubagentWindow });
+    }
+    if (url.pathname === "/api/settings") return json({ lang, theme: "light", codexSubagentWindow });
+    if (url.pathname === "/api/state") return json({ ...cur, settings: { lang, theme: "light", codexSubagentWindow } });
     if (url.pathname === "/api/set") {
       const body = req.postDataJSON();
       sets.push(body);
@@ -264,6 +270,13 @@ for (const engine of engines) {
         // picked
         const pick = page.locator("#codexSubagentModelRow button");
         await pick.waitFor();
+        const mode = page.locator("#codexSubagentWindowRow .opt");
+        for (const i of [1, 0]) {
+          const sent = page.waitForRequest("**/api/settings/codex-subagent-window");
+          await mode.nth(i).click();
+          assert.deepEqual((await sent).postDataJSON(), { on: i === 1 });
+          await page.waitForFunction((i) => document.querySelectorAll("#codexSubagentWindowRow .opt")[i].classList.contains("on"), i);
+        }
         assert.equal((await page.locator("#codexSubagentModelRow .name").textContent()).trim(), w.row);
         await pick.click();
         await page.locator("#pop:not([hidden]) #list li").first().waitFor();

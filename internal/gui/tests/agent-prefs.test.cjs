@@ -41,10 +41,11 @@ function settingsPayload(over) {
   };
 }
 
-function server(lang, { gateway = false, none = false, posts = [] } = {}) {
+function server(lang, { gateway = false, none = false, posts = [], subagent = false } = {}) {
   let settings = settingsPayload({ lang, compactAt: 200000, ...(gateway ? { web: true, gatewayMode: "", gatewayOn: true } : {}) });
   // Codex with a memories field, so its memories row is there to show
   const codex = agentRow("codex", "Codex");
+  if (subagent) codex.fields.push({ key: "subagent_model", label: "subagent model", value: "relay/long", options: [{ value: "relay/long", label: "DeepSeek V4.1 Flash", ref: "relay/long" }] });
   codex.fields.push({ key: "memories", label: "memories", value: "", options: [{ value: "relay/m1", label: "m1", ref: "relay/m1" }] });
   return async (route) => {
     const url = new URL(route.request().url());
@@ -52,6 +53,10 @@ function server(lang, { gateway = false, none = false, posts = [] } = {}) {
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:${gateway}${gateway ? ",gateway:true" : ""}};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: none ? [agentRow("pi", "Pi")] : [codex, agentRow("claude", "Claude Code"), { ...agentRow("grok", "Grok Build"), icon: "xai" }, agentRow("pi", "Pi")], profiles: [], settings: { lang, theme: "light" }, fx: settings.fx });
+    if (url.pathname === "/api/settings/codex-subagent-window") {
+      settings.codexSubagentWindow = route.request().postDataJSON().on;
+      return json(settings);
+    }
     if (url.pathname === "/api/settings/full-context") {
       const body = route.request().postDataJSON();
       posts.push(body);
@@ -179,7 +184,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     }
 
     test(`${engine} ${lang}: in the panel a Settings line and the agent's menu open its sheet`, async (t) => {
-      const { page, errors } = await newPage(engine, t, 360, lang);
+      const { page, errors } = await newPage(engine, t, 360, lang, { subagent: true });
       const w = want[lang];
       await page.goto("http://magpie.test/?mode=panel&view=agents");
       // the panel shows a row's controls once it's opened
@@ -191,7 +196,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await noSideScroll(page, `${lang} panel`);
       await line.click();
       await sheet(page).waitFor();
-      assert.deepEqual(await shownIn(page, "#modal .editor.agent-prefs"), CODEX_SHOWN);
+      const rows = [...CODEX_SHOWN];
+      rows.splice(2, 0, "codexSubagentModelRow", "codexSubagentWindowRow");
+      assert.deepEqual(await shownIn(page, "#modal .editor.agent-prefs"), rows);
+      const modes = page.locator("#modal #codexSubagentWindowSegs .opt");
+      if (lang === "zh") {
+        assert.deepEqual(await modes.allTextContents(), ["跟随主代理窗口", "使用子代理自身窗口"]);
+        assert.match(await page.locator("#codexSubagentWindowRow .sub").innerText(), /新建会话/);
+      }
+      assert(await page.locator("#codexSubagentWindowRow").evaluate((r) => r.scrollWidth <= r.clientWidth + 1), `${lang}: both window options fit`);
+      await modes.nth(1).click();
+      await page.locator('#codexSubagentWindowSegs [data-seg="on"].on').waitFor();
       assert(await ownLong(page, "#modal .editor.agent-prefs"), `${lang}: the sheet's Long conversations`);
       assert(await page.locator("#modal .dialog").evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${lang}: the sheet fits 360`);
       await page.keyboard.press("Escape");
