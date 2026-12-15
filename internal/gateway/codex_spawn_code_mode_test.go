@@ -63,7 +63,7 @@ func TestCodeModeExecCatalogIsBoundedAndScoped(t *testing.T) {
 		{"other", "custom", "Use ALL_TOOLS"},
 	} {
 		tool := map[string]json.RawMessage{"name": rawJSON(tc.name), "type": rawJSON(tc.kind), "description": rawJSON(tc.description)}
-		changed := moreSpawnModels(tool, choices)
+		changed := moreSpawnModels(tool, choices, "fixture/catalog-199")
 		want := tc.name == "exec" && tc.kind == "custom" && strings.Contains(tc.description, "ALL_TOOLS")
 		if changed != want {
 			t.Errorf("%+v: changed %v, want %v", tc, changed, want)
@@ -112,7 +112,7 @@ func TestCodeModeExecKeepsKeyAndV2Boundaries(t *testing.T) {
 		if !strings.Contains(out, "fake/m1") || strings.Contains(out, "fake/m2") {
 			t.Errorf("Code Mode ignored the calling key's catalog (CodexPath %v): %s", codexPath, out)
 		}
-		if !strings.Contains(out, "takes precedence") {
+		if !strings.Contains(out, "takes precedence") || !strings.Contains(out, "`model` to `fake/m1`") {
 			t.Errorf("Code Mode omitted the fixed subagent model warning: %s", out)
 		}
 	}
